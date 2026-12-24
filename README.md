@@ -113,3 +113,8 @@ solo in `~\.pi\agent\`: la voce `llama.cpp` in `auth.json`, le estensioni `mpl-*
 `my-pi-launcher.json` e la chiave Tavily.
 
 Provato su Windows 11 con una RTX 5070 da 12 GB e 32 GB di RAM.
+
+## Licenza
+
+[MIT](LICENSE): puoi usarlo, modificarlo e ridistribuirlo, mantenendo la nota di copyright.
+Le librerie incluse in `launcher\lib\` (jinja2 e markupsafe) hanno la loro licenza BSD-3-Clause.
