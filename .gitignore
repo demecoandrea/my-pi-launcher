@@ -1,0 +1,10 @@
+# Scaricato dal launcher
+/llama.cpp/
+/llama.cpp.nuovo/
+/llama.cpp.vecchio/
+# Dati di questo PC: scelte, log, cache
+/stato/
+# Contenuti personali
+/progetti/
+/modelli/
+__pycache__/

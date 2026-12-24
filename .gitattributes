@@ -1,0 +1,3 @@
+* text=auto
+# cmd.exe vuole i fine riga di Windows (anche nello zip scaricato da GitHub)
+*.bat text eol=crlf

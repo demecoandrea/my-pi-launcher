@@ -1,0 +1,5 @@
+Librerie di terze parti incluse (Python puro, licenza BSD-3-Clause, vedi LICENSE.txt
+nelle rispettive cartelle). Servono a leggere i template dei modelli senza avviare
+llama.cpp.
+  jinja2      3.1.6
+  markupsafe  3.0.4   (senza il modulo compilato opzionale)

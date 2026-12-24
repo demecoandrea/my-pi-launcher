@@ -1,0 +1,16 @@
+my-pi-launcher - idee per dopo
+======================
+
+[ ] Ricerca web che non riempie il contesto
+    Problema: web_fetch mette la pagina intera (fino a 12000 caratteri) nel contesto
+    del modello principale; poche pagine = mezzo contesto pieno.
+    Idea: un "lettore" che riceve pagina + domanda e restituisce solo l'informazione
+    richiesta (un prompt estemporaneo, come fa il WebFetch di Claude Code).
+    Da valutare:
+    - con un solo modello caricato e 1 slot, la richiesta del lettore occupa lo
+      stesso slot: il server poi deve rileggere la conversazione principale
+      (lento con contesti lunghi). Possibili vie: parallel = 2, cache dei prompt
+      in RAM (--cache-ram), o un piccolo modello dedicato.
+    - alternativa senza modello: Tavily restituisce già estratti pertinenti alla
+      ricerca; per le pagine c'è Tavily Extract con una "query" (estratti mirati,
+      costa crediti).
