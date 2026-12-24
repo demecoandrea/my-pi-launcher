@@ -13,6 +13,7 @@ import time
 import tkinter as tk
 import traceback
 import webbrowser
+from ctypes import wintypes
 from pathlib import Path
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
 
@@ -65,6 +66,7 @@ class Finestra:
         self.monitor = sistema.Monitor()
 
         self.root = root = tk.Tk()
+        root.withdraw()              # nascosta finché non è costruita e al suo posto (_disponi)
         root.title(config.NOME)
         root.report_callback_exception = self.errore_imprevisto
         root.protocol("WM_DELETE_WINDOW", self.chiudi)
@@ -93,13 +95,65 @@ class Finestra:
         self.leggi_coda()
         threading.Thread(target=self._controlla_aggiornamenti, daemon=True).start()
 
-        root.update_idletasks()
-        l, a = max(root.winfo_reqwidth(), self.px(1080)), root.winfo_reqheight()
-        x, y = (root.winfo_screenwidth() - l) // 2, max(0, (root.winfo_screenheight() - a) // 3)
-        root.geometry(f"{l}x{a}+{x}+{y}")
-        root.minsize(min(l, self.px(900)), min(a, self.px(620)))
+        self.crescita = (0, 0)       # (altezza, spostamento in su) aggiunti per mostrare i messaggi
+        self._disponi()
+        root.bind("<Configure>", lambda e: self._finestra_mossa() if e.widget is root else None, add="+")
         self._in_primo_piano()
         root.focus_force()
+
+    # -------------------------------------------------- posizione e dimensione
+    def _disponi(self):
+        """Dove e grande com'era l'ultima volta; al centro la prima volta, o se quel punto non è
+        più su nessuno schermo (monitor scollegato)."""
+        r, f = self.root, self.scelte["finestra"]
+        r.update_idletasks()
+        l, a = max(r.winfo_reqwidth(), self.px(1080)), r.winfo_reqheight()
+        r.minsize(min(l, self.px(900)), min(a, self.px(620)))
+        try:
+            x, y, larga, alta = (int(f[k]) for k in ("x", "y", "larghezza", "altezza"))
+            schermo = self._schermo(x + larga // 2, y + self.px(15))     # il centro della barra del titolo
+        except (KeyError, TypeError, ValueError):
+            schermo = None
+        if schermo:
+            l, a = min(larga, schermo[0]), min(alta, schermo[1])
+        else:
+            x, y = (r.winfo_screenwidth() - l) // 2, max(0, (r.winfo_screenheight() - a) // 3)
+        r.geometry(f"{l}x{a}+{x}+{y}")
+        r.deiconify()
+        r.update_idletasks()         # la posizione va applicata prima di toccare altro della finestra
+        if schermo and f.get("massimizzata"):
+            r.state("zoomed")
+
+    @staticmethod
+    def _schermo(x: int, y: int) -> tuple[int, int] | None:
+        """(larghezza, altezza) utili dello schermo che contiene quel punto, None se non c'è."""
+        class Info(ctypes.Structure):        # MONITORINFO
+            _fields_ = [("cbSize", wintypes.DWORD), ("tutto", wintypes.RECT), ("utile", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+        u32 = ctypes.WinDLL("user32")
+        u32.MonitorFromPoint.restype = wintypes.HMONITOR
+        u32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        u32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(Info)]
+        m, info = u32.MonitorFromPoint(wintypes.POINT(x, y), 0), Info(cbSize=ctypes.sizeof(Info))
+        if not m or not u32.GetMonitorInfoW(m, ctypes.byref(info)):
+            return None
+        return info.utile.right - info.utile.left, info.utile.bottom - info.utile.top
+
+    def _finestra_mossa(self):
+        """Durante un trascinamento arrivano decine di eventi: si salva appena ci si ferma."""
+        if "finestra" in self.timer:
+            self.root.after_cancel(self.timer["finestra"])
+        self.timer["finestra"] = self.root.after(300, self._ricorda_finestra)
+
+    def _ricorda_finestra(self):
+        stato = self.root.state()
+        if stato == "zoomed":                # si tiene la misura normale, per quando la si riduce
+            self.scelte["finestra"] = {**self.scelte["finestra"], "massimizzata": True}
+        elif stato == "normal":
+            r, (alta, su) = self.root, self.crescita
+            self.scelte["finestra"] = {"x": r.winfo_x(), "y": r.winfo_y() + su, "larghezza": r.winfo_width(),
+                                       "altezza": r.winfo_height() - alta, "massimizzata": False}
+        self._ricorda_subito("finestra")
 
     def _in_primo_piano(self):
         self.root.lift()
@@ -207,7 +261,7 @@ class Finestra:
         self.k_visione.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
         self.v_blocca = tk.BooleanVar(value=self.scelte["blocca_condivisa"])
         ttk.Checkbutton(o, text="Blocca se il modello usa la memoria GPU condivisa (molto lenta)",
-                        variable=self.v_blocca).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 0))
+                        variable=self.v_blocca, command=lambda: self._casella("blocca_condivisa", self.v_blocca)).grid(row=5, column=0, columnspan=3, sticky="w", pady=(2, 0))
         ttk.Button(o, text="Opzioni avanzate (modelli.ini)…",
                    command=lambda: subprocess.Popen(["notepad", str(config.FILE_MODELLI_INI)])
                    ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -271,7 +325,8 @@ class Finestra:
         self.l_conv = ttk.Label(f, style="Nota.TLabel", justify="left")
         self.l_conv.grid(row=1, column=0, sticky="w", pady=(3, 0))
         self.v_conserva = tk.BooleanVar(value=self.scelte["conserva_ragionamenti"])
-        self.k_conserva = ttk.Checkbutton(f, text="Conserva i ragionamenti dei turni vecchi", variable=self.v_conserva)
+        self.k_conserva = ttk.Checkbutton(f, text="Conserva i ragionamenti dei turni vecchi", variable=self.v_conserva,
+                                          command=lambda: self._casella("conserva_ragionamenti", self.v_conserva))
         self.k_conserva.grid(row=2, column=0, sticky="w", pady=(8, 0))
         self.l_conserva = ttk.Label(f, style="Nota.TLabel", justify="left")
         self.l_conserva.grid(row=3, column=0, sticky="w")
@@ -311,7 +366,8 @@ class Finestra:
         self.attesa.grid(row=1, column=0, sticky="w")
         self.attesa.grid_remove()
         self.v_resta = tk.BooleanVar(value=self.scelte["resta_aperto"])
-        ttk.Checkbutton(f, text="Lascia aperto il launcher", variable=self.v_resta).grid(row=1, column=1, padx=(4, 12))
+        ttk.Checkbutton(f, text="Lascia aperto il launcher", variable=self.v_resta,
+                        command=lambda: self._casella("resta_aperto", self.v_resta)).grid(row=1, column=1, padx=(4, 12))
         self.b_prova = ttk.Button(f, text="Prova", command=lambda: self.conferma(prova=True))
         self.b_prova.grid(row=1, column=2, padx=4)
         ttk.Button(f, text="Chiudi", command=self.chiudi).grid(row=1, column=3, padx=4)
@@ -458,6 +514,10 @@ class Finestra:
         if salvate[chiave] != self.scelte[chiave]:
             salvate[chiave] = self.scelte[chiave]
             config.scrivi_scelte(salvate)
+
+    def _casella(self, chiave: str, variabile: tk.BooleanVar):
+        self.scelte[chiave] = variabile.get()
+        self._ricorda_subito(chiave)
 
     def progetto(self) -> Path:
         sel = self.t_progetti.selection()
@@ -799,6 +859,8 @@ class Finestra:
         altezza = min(r.winfo_height() + self.messaggi.winfo_reqheight() + self.px(10),
                       r.winfo_screenheight() - bordo - self.px(60))     # 60: barra delle applicazioni
         y = max(0, min(r.winfo_y(), r.winfo_screenheight() - altezza - bordo - self.px(60)))
+        # Questa crescita non va ricordata, o la finestra si alzerebbe un po' a ogni apertura
+        self.crescita = (altezza - r.winfo_height(), r.winfo_y() - y)
         r.geometry(f"{r.winfo_width()}x{altezza}+{r.winfo_x()}+{y}")
 
     def scrivi(self, testo: str, tag=""):
@@ -811,6 +873,7 @@ class Finestra:
         """Chiude la finestra. Se nessun Pi è aperto, il guardiano spegne il server."""
         if self.occupata and not messagebox.askyesno(config.NOME, "C'è un lavoro in corso. Chiudo lo stesso?", parent=self.root):
             return
+        self._ricorda_finestra()     # se la si chiude subito dopo averla spostata
         self.chiusa = True
         self.monitor.ferma()
         for t in self.timer.values():
