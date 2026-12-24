@@ -773,8 +773,17 @@ class Finestra:
         testo, disturba = self._server_in_uso()
         if disturba and not messagebox.askyesno(config.NOME, testo + "\n\nContinuo?", icon="warning", parent=self.root):
             return
-        import lancio
         c = self.conversazione()
+        aperta = sessioni.conversazione_aperta(c.file, self.progetto()) if c and c.file.exists() and not prova else ""
+        if aperta and not messagebox.askyesno(
+                config.NOME, ("Questa conversazione è già aperta in un altro Pi." if aperta == "si" else
+                              "Questa conversazione sembra già aperta in un altro Pi: è stata usata dopo che "
+                              "quel Pi è partito.") +
+                "\n\nI due Pi non si vedono tra loro: la conversazione si dividerebbe in due rami e, riaprendola, "
+                "vedresti solo quello usato per ultimo.\n\nContinuo lo stesso?",
+                icon="warning", default="no", parent=self.root):
+            return
+        import lancio
         progetto, elenco, scelte = self.progetto(), list(self.modelli.values()), self.scelte
         self.esegui_in_sottofondo(
             lambda scrivi: lancio.esegui(scelte, elenco, progetto, c.file if c else None, prova, scrivi),

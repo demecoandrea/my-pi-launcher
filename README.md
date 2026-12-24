@@ -67,7 +67,8 @@ Non tiene acceso il server: quando chiudi l'ultimo Pi, RAM e VRAM si liberano lo
 **Più Pi insieme** si può, con lo stesso modello e le stesse impostazioni: rispondono uno
 alla volta. Se riapri il launcher con un Pi aperto, un avviso sopra l'elenco dei modelli
 dice cosa succede con le scelte che stai facendo; prima di ricaricare o cambiare il modello
-sotto a un Pi aperto chiede conferma.
+sotto a un Pi aperto chiede conferma. La chiede anche se riapri una conversazione già aperta:
+due Pi sulla stessa la dividerebbero in due rami.
 
 Se un altro programma sta già usando llama.cpp, un avviso in alto dice quale modello usa
 e quanta VRAM occupa. Il launcher non chiude mai server che non ha avviato lui.

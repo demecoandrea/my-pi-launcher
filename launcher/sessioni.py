@@ -48,12 +48,24 @@ class _Lucchetto:
 
 
 def utilizzatori() -> list[dict]:
-    """[{"pid", "creato", "tipo": "launcher"|"pi", "modello", "cartella"}] ancora vivi."""
+    """[{"pid", "creato", "tipo": "launcher"|"pi", "modello", "cartella", "conversazione"}] ancora vivi."""
     return [v for v in config.leggi_json(FILE_SESSIONI, [])
             if processi.creazione(int(v["pid"])) == v["creato"]]
 
 
-def sorveglia(pid: int, tipo: str, modello: str = "", cartella: str = "") -> None:
+def conversazione_aperta(file: Path, cartella: Path) -> str:
+    """"si" se un Pi aperto è partito da questa conversazione; "forse" se è stata scritta mentre
+    un Pi era aperto nello stesso progetto (una conversazione nuova, o ripresa da dentro Pi:
+    il launcher non sa quale file stia usando); altrimenti ""."""
+    aperti = [u for u in utilizzatori() if u["tipo"] == "pi" and u.get("cartella") == str(cartella)]
+    if any(u.get("conversazione") == str(file) for u in aperti):
+        return "si"
+    scritta = file.stat().st_mtime
+    # "creato" è un FILETIME di Windows: decimi di microsecondo dal 1601
+    return "forse" if any(scritta > u["creato"] / 1e7 - 11644473600 for u in aperti) else ""
+
+
+def sorveglia(pid: int, tipo: str, modello: str = "", cartella: str = "", conversazione: str = "") -> None:
     """Registra un utilizzatore del server e avvia il suo guardiano."""
     creato = processi.creazione(pid)
     if creato is None:
@@ -63,7 +75,7 @@ def sorveglia(pid: int, tipo: str, modello: str = "", cartella: str = "") -> Non
         gia_presente = any(v["pid"] == pid for v in voci)
         voci = [v for v in voci if v["pid"] != pid]
         voci.append({"pid": pid, "creato": creato, "tipo": tipo, "modello": modello,
-                     "cartella": cartella})
+                     "cartella": cartella, "conversazione": conversazione})
         config.scrivi_json(FILE_SESSIONI, voci)
     if gia_presente:
         return
