@@ -64,6 +64,8 @@ SCELTE_DEFAULT = {
     "conserva_ragionamenti": False,     # rimandare al modello i ragionamenti dei turni vecchi
     "progetto": "chat",                 # nome in progetti\ oppure percorso completo
     "progetti_esterni": [],             # cartelle di lavoro fuori da progetti\
+    "resta_aperto": False,              # lasciare aperta la finestra dopo aver avviato Pi
+    "divisione_liste": 0.5,             # quota di altezza dei progetti rispetto alle conversazioni
     "riprendi": False,                  # l'ultima volta si è ripresa una conversazione?
     # id modello -> {"ragionamento", "contesto", "accelerazione", "bozza_max", "visione"}
     "per_modello": {},

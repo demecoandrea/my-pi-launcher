@@ -44,8 +44,13 @@ caricarlo: `ragiona`, `vede` (immagini), `MTP` / `DFlash` / `Eagle3` (accelerazi
 Le opzioni vengono ricordate per ogni modello.
 
 **A destra, il lavoro.** I progetti sono le cartelle in `progetti\`; con `+` ne crei una
-o ne aggiungi una che sta altrove. Sotto ci sono le conversazioni già fatte in quel
-progetto: scegline una per riprenderla (● è l'ultima), oppure *Nuova conversazione*.
+o ne aggiungi una che sta altrove, col tasto destro la apri in Esplora file o la togli
+dall'elenco (solo quelle aggiunte; i file restano). Sotto ci sono le conversazioni già fatte in quel
+progetto: scegline una per riprenderla (● è l'ultima), oppure la prima riga per iniziarne
+una nuova. *Msg* sono i tuoi messaggi, *Token* quanto contesto occupava la conversazione
+dopo l'ultima risposta. Per eliminarne una: tasto destro → *Elimina* (o il tasto Canc);
+va nel Cestino di Windows. Trascinando la riga tra le due liste decidi quanto spazio dare
+a ciascuna.
 
 *Conserva i ragionamenti dei turni vecchi*: se è spento, il modello non rilegge i
 ragionamenti delle risposte passate e il contesto si riempie molto più piano. Si può
@@ -55,6 +60,14 @@ Alcuni modelli non lasciano scegliere, e alcuni li conservano solo nei turni in 
 strumenti: dipende da come sono fatti.
 
 **Prova** fa tutto tranne aprire Pi e mostra un riepilogo di cosa è stato caricato davvero.
+
+**Lascia aperto il launcher**: dopo aver aperto Pi la finestra resta, con i suoi messaggi.
+Non tiene acceso il server: quando chiudi l'ultimo Pi, RAM e VRAM si liberano lo stesso.
+
+**Più Pi insieme** si può, con lo stesso modello e le stesse impostazioni: rispondono uno
+alla volta. Se riapri il launcher con un Pi aperto, un avviso sopra l'elenco dei modelli
+dice cosa succede con le scelte che stai facendo; prima di ricaricare o cambiare il modello
+sotto a un Pi aperto chiede conferma.
 
 Se un altro programma sta già usando llama.cpp, un avviso in alto dice quale modello usa
 e quanta VRAM occupa. Il launcher non chiude mai server che non ha avviato lui.

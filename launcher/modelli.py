@@ -298,10 +298,41 @@ def ambiente_pulito() -> dict:
 
 
 # ------------------------------------------------- preset
+def _sezione(mod: Modello, scelte: dict, avvisi: list[str]) -> list[str]:
+    """Le righe del preset per un modello. Aggiunge ad avvisi le opzioni saltate."""
+    conosciute = opzioni_conosciute()
+    finali: dict[str, str] = {}
+    for chiave, valore in opzioni_ini(mod.id).items():
+        if chiave in CHIAVI_LAUNCHER:
+            continue
+        if chiave in CHIAVI_RISERVATE:
+            avvisi.append(f"[{mod.id}] '{chiave}' si imposta dalla finestra: ignorata")
+        elif chiave in CHIAVI_ANTI_FIT:
+            avvisi.append(f"[{mod.id}] '{chiave}' disattiverebbe --fit: ignorata")
+        elif chiave not in conosciute and chiave not in CHIAVI_PRESET:
+            avvisi.append(f"[{mod.id}] opzione '{chiave}' sconosciuta a questo llama.cpp: saltata")
+        else:
+            finali[chiave] = valore
+    s = scelte_del_modello(mod, scelte)
+    finali["ctx-size"] = str(s["contesto"])
+    finali["fit-target"] = str(int(scelte["vram_margine"]) + riserva_bozza(mod, s))
+    if s["visione"]:
+        finali["mmproj"] = mod.mmproj.as_posix()
+    else:
+        finali["no-mmproj"] = "true"
+    if s["accelerazione"]:
+        finali["spec-type"] = s["accelerazione"]
+        finali["spec-draft-n-max"] = str(s["bozza_max"])
+        bozza = mod.accelerazioni[s["accelerazione"]]
+        if bozza:
+            finali["spec-draft-model"] = bozza.as_posix()
+    finali["log-file"] = (config.LOG_DIR / f"{mod.id}.log").as_posix()
+    return [f"[{mod.id}]", f"model = {mod.file.as_posix()}"] + [f"{k} = {v}" for k, v in sorted(finali.items())]
+
+
 def scrivi_preset(modelli: list[Modello], scelte: dict, percorso: Path) -> list[str]:
     """Genera il preset del router con model= esplicito per ogni modello.
     Ritorna gli avvisi (opzioni saltate)."""
-    conosciute = opzioni_conosciute()
     avvisi: list[str] = []
     righe = [
         f"; GENERATO DA {config.NOME}: non modificare, viene riscritto a ogni avvio.",
@@ -310,40 +341,20 @@ def scrivi_preset(modelli: list[Modello], scelte: dict, percorso: Path) -> list[
         "",
     ]
     for mod in modelli:
-        finali: dict[str, str] = {}
-        for chiave, valore in opzioni_ini(mod.id).items():
-            if chiave in CHIAVI_LAUNCHER:
-                continue
-            if chiave in CHIAVI_RISERVATE:
-                avvisi.append(f"[{mod.id}] '{chiave}' si imposta dalla finestra: ignorata")
-            elif chiave in CHIAVI_ANTI_FIT:
-                avvisi.append(f"[{mod.id}] '{chiave}' disattiverebbe --fit: ignorata")
-            elif chiave not in conosciute and chiave not in CHIAVI_PRESET:
-                avvisi.append(f"[{mod.id}] opzione '{chiave}' sconosciuta a questo llama.cpp: saltata")
-            else:
-                finali[chiave] = valore
-        s = scelte_del_modello(mod, scelte)
-        finali["ctx-size"] = str(s["contesto"])
-        finali["fit-target"] = str(int(scelte["vram_margine"]) + riserva_bozza(mod, s))
-        if s["visione"]:
-            finali["mmproj"] = mod.mmproj.as_posix()
-        else:
-            finali["no-mmproj"] = "true"
-        if s["accelerazione"]:
-            finali["spec-type"] = s["accelerazione"]
-            finali["spec-draft-n-max"] = str(s["bozza_max"])
-            bozza = mod.accelerazioni[s["accelerazione"]]
-            if bozza:
-                finali["spec-draft-model"] = bozza.as_posix()
-        finali["log-file"] = (config.LOG_DIR / f"{mod.id}.log").as_posix()
-
-        righe.append(f"[{mod.id}]")
-        righe.append(f"model = {mod.file.as_posix()}")
-        righe += [f"{k} = {v}" for k, v in sorted(finali.items())]
-        righe.append("")
+        righe += _sezione(mod, scelte, avvisi) + [""]
     percorso.parent.mkdir(parents=True, exist_ok=True)
     nuovo = "\n".join(righe)
     # Riscrivi solo se cambia: così il router non vede modifiche inutili
     if not percorso.exists() or percorso.read_text(encoding="utf-8") != nuovo:
         percorso.write_text(nuovo, encoding="utf-8")
     return sorted(set(avvisi))
+
+
+def da_ricaricare(mod: Modello, scelte: dict, percorso: Path) -> bool:
+    """Con queste scelte il router dovrebbe ricaricare il modello? (la sua sezione è
+    diversa da quella nel preset in uso)"""
+    try:
+        attuale = percorso.read_text(encoding="utf-8")
+    except OSError:
+        return True
+    return "\n".join(_sezione(mod, scelte, [])) + "\n" not in attuale

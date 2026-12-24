@@ -102,7 +102,7 @@ def esegui(scelte: dict, elenco: list, cartella: Path, conversazione: Path | Non
         return
     scrivi(f"Apro Pi: {mod.id}, ragionamento {livello}, contesto {n_ctx}.")
     pid = pi.apri_pi(cartella, mod.id, livello, conversazione, scelte["conserva_ragionamenti"])
-    sessioni.sorveglia(pid, "pi", mod.id)
+    sessioni.sorveglia(pid, "pi", mod.id, str(cartella))
 
 
 def _riepilogo(url, mod, s, livelli, n_ctx, p, memoria, scelte, cartella, conversazione, scrivi) -> None:

@@ -48,12 +48,12 @@ class _Lucchetto:
 
 
 def utilizzatori() -> list[dict]:
-    """[{"pid", "creato", "tipo": "launcher"|"pi", "modello"}] ancora vivi."""
+    """[{"pid", "creato", "tipo": "launcher"|"pi", "modello", "cartella"}] ancora vivi."""
     return [v for v in config.leggi_json(FILE_SESSIONI, [])
             if processi.creazione(int(v["pid"])) == v["creato"]]
 
 
-def sorveglia(pid: int, tipo: str, modello: str = "") -> None:
+def sorveglia(pid: int, tipo: str, modello: str = "", cartella: str = "") -> None:
     """Registra un utilizzatore del server e avvia il suo guardiano."""
     creato = processi.creazione(pid)
     if creato is None:
@@ -62,7 +62,8 @@ def sorveglia(pid: int, tipo: str, modello: str = "") -> None:
         voci = utilizzatori()
         gia_presente = any(v["pid"] == pid for v in voci)
         voci = [v for v in voci if v["pid"] != pid]
-        voci.append({"pid": pid, "creato": creato, "tipo": tipo, "modello": modello})
+        voci.append({"pid": pid, "creato": creato, "tipo": tipo, "modello": modello,
+                     "cartella": cartella})
         config.scrivi_json(FILE_SESSIONI, voci)
     if gia_presente:
         return

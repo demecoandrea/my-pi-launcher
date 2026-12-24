@@ -35,6 +35,13 @@ def _gb(byte: float) -> str:
     return f"{byte / 1024 ** 3:.1f}"
 
 
+def _migliaia(n: int) -> str:
+    """850 -> '850', 12345 -> '12,3K', 131072 -> '131K' ('' se non si sa)."""
+    if n < 1000:
+        return str(n or "")
+    return f"{n / 1000:.0f}K" if n >= 99950 else f"{n / 1000:.1f}K".replace(".", ",")
+
+
 class Finestra:
     def __init__(self, progetto_iniziale: str | None = None):
         try:                         # testo nitido sugli schermi ad alta risoluzione
@@ -76,6 +83,7 @@ class Finestra:
         self._destra(corpo).grid(row=2, column=1, sticky="nsew", padx=(8, 0))
         self._basso(corpo).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         root.bind("<Escape>", lambda e: self.chiudi())
+        root.bind("<FocusIn>", lambda e: self._al_ritorno() if e.widget is root else None)
 
         self.aggiorna_mancanze()
         self.cerca_modelli()
@@ -135,7 +143,7 @@ class Finestra:
     def _sinistra(self, padre):
         f = ttk.Labelframe(padre, text="Modelli e inferenza", padding=10)
         f.columnconfigure(0, weight=1)
-        f.rowconfigure(2, weight=1)
+        f.rowconfigure(3, weight=1)
         r = ttk.Frame(f)
         r.grid(row=0, column=0, sticky="ew")
         r.columnconfigure(1, weight=1)
@@ -149,15 +157,20 @@ class Finestra:
         ttk.Button(r, text="Cerca", width=7, command=self.cerca_modelli).grid(row=0, column=3, padx=(4, 0))
         self.l_modelli = ttk.Label(f, style="Nota.TLabel", justify="left")
         self.l_modelli.grid(row=1, column=0, sticky="w", pady=(2, 6))
+        # Compare se il nostro server è già in uso da qualche Pi aperto
+        self.l_in_uso = ttk.Label(f, style="Avviso.TLabel", justify="left")
+        self.l_in_uso.grid(row=2, column=0, sticky="w", pady=(0, 6))
+        self.l_in_uso.grid_remove()
+        f.bind("<Configure>", lambda e: self.l_in_uso.configure(wraplength=max(200, e.width - self.px(30))))
 
         self.t_modelli = self._elenco(f, [("nome", "Modello", 270, "w", True), ("gb", "GB", 50, "e", False),
                                           ("max", "Contesto max", 90, "e", False),
                                           ("sa", "Sa fare", 170, "w", False)], righe=9)
-        self.t_modelli.cornice.grid(row=2, column=0, sticky="nsew")
+        self.t_modelli.cornice.grid(row=3, column=0, sticky="nsew")
         self.t_modelli.bind("<<TreeviewSelect>>", lambda e: self.modello_scelto())
 
         o = ttk.Frame(f)
-        o.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        o.grid(row=4, column=0, sticky="ew", pady=(10, 0))
         o.columnconfigure(2, weight=1)
 
         def riga(n, testo):
@@ -207,40 +220,61 @@ class Finestra:
         f = ttk.Labelframe(d, text="Lavoro", padding=10)
         f.grid(row=0, column=0, sticky="nsew")
         f.columnconfigure(0, weight=1)
-        f.rowconfigure(3, weight=1)
+        f.rowconfigure(0, weight=1)
+        # Le due liste si dividono l'altezza con un divisorio trascinabile (vedi _applica_divisione)
+        self.divisorio = tk.PanedWindow(f, orient="vertical", sashwidth=self.px(7), sashrelief="groove",
+                                        borderwidth=0, opaqueresize=True)
+        self.divisorio.grid(row=0, column=0, sticky="nsew")
+        sopra, sotto = ttk.Frame(self.divisorio), ttk.Frame(self.divisorio)
+        self.minimi = self.px(75), self.px(100)      # titolo e un paio di righe sempre visibili
+        for riquadro, minimo in zip((sopra, sotto), self.minimi):
+            riquadro.columnconfigure(0, weight=1)
+            riquadro.rowconfigure(1, weight=1)
+            self.divisorio.add(riquadro, minsize=minimo, sticky="nsew")
+        # after_idle: prima il pannello deve aver finito di sistemarsi alla nuova altezza
+        self.divisorio.bind("<Configure>", lambda e: self.root.after_idle(self._applica_divisione))
+        self.divisorio.bind("<ButtonRelease-1>", lambda e: self.root.after_idle(self._divisione_trascinata))
 
-        def testata(riga, testo, *pulsanti):
-            t = ttk.Frame(f)
-            t.grid(row=riga, column=0, sticky="ew", pady=(0 if riga == 0 else 10, 3))
+        def testata(riquadro, testo, *pulsanti):
+            t = ttk.Frame(riquadro)
+            t.grid(row=0, column=0, sticky="ew", pady=(0 if riquadro is sopra else 3, 3))
             t.columnconfigure(0, weight=1)
             ttk.Label(t, text=testo).grid(row=0, column=0, sticky="w")
             for i, (nome, comando) in enumerate(pulsanti, 1):
                 ttk.Button(t, text=nome, command=comando, width=max(3, len(nome) + 1)).grid(row=0, column=i, padx=(4, 0))
+            return t
+        self.menu_aggiungi = tk.Menu(self.root, tearoff=False)
+        self.menu_aggiungi.add_command(label="Nuovo progetto…", command=self.nuovo_progetto)
+        self.menu_aggiungi.add_command(label="Aggiungi una cartella esistente…", command=self.aggiungi_progetto)
         self.menu_progetto = tk.Menu(self.root, tearoff=False)
-        self.menu_progetto.add_command(label="Nuovo progetto…", command=self.nuovo_progetto)
-        self.menu_progetto.add_command(label="Aggiungi una cartella esistente…", command=self.aggiungi_progetto)
-        self.menu_progetto.add_separator()
-        self.menu_progetto.add_command(label="Apri la cartella in Esplora file", command=self.apri_cartella)
-        self.menu_progetto.add_command(label="Togli dall'elenco (solo cartelle aggiunte)", command=self.togli_progetto)
-        testata(0, "Progetto", ("+", lambda: self.menu_progetto.tk_popup(*self.root.winfo_pointerxy())))
-        self.t_progetti = self._elenco(f, [("nome", "Cartella", 300, "w", True)], righe=4)
+        self.menu_progetto.add_command(label="Apri in Esplora file", command=self.apri_cartella)
+        self.menu_progetto.add_command(label="Togli dall'elenco (i file restano)", command=self.togli_progetto)
+        ttk.Label(testata(sopra, "Progetto", ("+", lambda: self.menu_aggiungi.tk_popup(*self.root.winfo_pointerxy()))),
+                  text="tasto destro per altre azioni", style="Nota.TLabel").grid(row=0, column=0, sticky="e", padx=(0, 6))
+        self.t_progetti = self._elenco(sopra, [("nome", "Cartella", 240, "w", True), ("n", "Conversazioni", 150, "e", False)], righe=3)
         self.t_progetti.configure(show="")
         self.t_progetti.cornice.grid(row=1, column=0, sticky="nsew")
         self.t_progetti.bind("<<TreeviewSelect>>", lambda e: self.mostra_conversazioni())
+        self.t_progetti.bind("<Button-3>", self._menu_del_progetto)
 
-        testata(2, "Conversazione", ("Nuova", lambda: self._seleziona(self.t_conv, NUOVA)))
-        self.t_conv = self._elenco(f, [("quando", "Quando", 95, "w", False), ("titolo", "Primo messaggio", 230, "w", True),
-                                       ("n", "Msg", 40, "e", False)], righe=6)
+        ttk.Label(testata(sotto, "Conversazione"), text="tasto destro per eliminare", style="Nota.TLabel"
+                  ).grid(row=0, column=1, sticky="e")
+        self.menu_conv = tk.Menu(self.root, tearoff=False)
+        self.menu_conv.add_command(label="Elimina questa conversazione…", command=self.elimina_conversazione)
+        self.t_conv = self._elenco(sotto, [("quando", "Quando", 95, "w", False), ("titolo", "Primo messaggio", 200, "w", True),
+                                       ("n", "Msg", 40, "e", False), ("token", "Token", 55, "e", False)], righe=7)
         self.t_conv.tag_configure("nuova", font=self.font_grassetto)
-        self.t_conv.cornice.grid(row=3, column=0, sticky="nsew")
+        self.t_conv.cornice.grid(row=1, column=0, sticky="nsew")
         self.t_conv.bind("<<TreeviewSelect>>", lambda e: self._descrivi_conversazione())
-        self.l_conv = ttk.Label(f, style="Nota.TLabel")
-        self.l_conv.grid(row=4, column=0, sticky="w", pady=(3, 0))
+        self.t_conv.bind("<Delete>", lambda e: self.elimina_conversazione())
+        self.t_conv.bind("<Button-3>", self._menu_conversazione)
+        self.l_conv = ttk.Label(f, style="Nota.TLabel", justify="left")
+        self.l_conv.grid(row=1, column=0, sticky="w", pady=(3, 0))
         self.v_conserva = tk.BooleanVar(value=self.scelte["conserva_ragionamenti"])
         self.k_conserva = ttk.Checkbutton(f, text="Conserva i ragionamenti dei turni vecchi", variable=self.v_conserva)
-        self.k_conserva.grid(row=5, column=0, sticky="w", pady=(8, 0))
+        self.k_conserva.grid(row=2, column=0, sticky="w", pady=(8, 0))
         self.l_conserva = ttk.Label(f, style="Nota.TLabel", justify="left")
-        self.l_conserva.grid(row=6, column=0, sticky="w")
+        self.l_conserva.grid(row=3, column=0, sticky="w")
 
         s = ttk.Labelframe(d, text="Sistema", padding=10)
         s.grid(row=1, column=0, sticky="ew", pady=(10, 0))
@@ -276,11 +310,13 @@ class Finestra:
         self.attesa = ttk.Progressbar(f, mode="indeterminate", length=self.px(160))
         self.attesa.grid(row=1, column=0, sticky="w")
         self.attesa.grid_remove()
+        self.v_resta = tk.BooleanVar(value=self.scelte["resta_aperto"])
+        ttk.Checkbutton(f, text="Lascia aperto il launcher", variable=self.v_resta).grid(row=1, column=1, padx=(4, 12))
         self.b_prova = ttk.Button(f, text="Prova", command=lambda: self.conferma(prova=True))
-        self.b_prova.grid(row=1, column=1, padx=4)
-        ttk.Button(f, text="Chiudi", command=self.chiudi).grid(row=1, column=2, padx=4)
+        self.b_prova.grid(row=1, column=2, padx=4)
+        ttk.Button(f, text="Chiudi", command=self.chiudi).grid(row=1, column=3, padx=4)
         self.b_avvia = ttk.Button(f, text="Avvia Pi", style="Avvia.TButton", command=self.conferma, default="active")
-        self.b_avvia.grid(row=1, column=3, padx=(4, 0), ipadx=self.px(14))
+        self.b_avvia.grid(row=1, column=4, padx=(4, 0), ipadx=self.px(14))
         return f
 
     # ================================================== modelli
@@ -304,6 +340,7 @@ class Finestra:
             return
         self._ricorda_opzioni()
         self.scelte["cartelle_modelli"] = testo
+        self._ricorda_subito("cartelle_modelli")
         elenco, avvisi = mod_modelli.scopri_modelli(config.cartelle_modelli(testo))
         self.modelli = {m.id: m for m in elenco}
         self.modello_mostrato = ""
@@ -376,13 +413,51 @@ class Finestra:
         return True
 
     # ================================================== progetti e conversazioni
+    def _applica_divisione(self):
+        """Mette il divisorio alla percentuale scelta: ridimensionando la finestra le due liste
+        crescono e calano in proporzione."""
+        if self.chiusa:
+            return
+        altezza = self.divisorio.winfo_height()
+        sopra, sotto = self.minimi
+        if altezza > sopra + sotto:
+            y = round(altezza * self.scelte["divisione_liste"])
+            self.divisorio.sash_place(0, 0, min(max(y, sopra), altezza - sotto))
+
+    def _divisione_trascinata(self):
+        quota = round(self.divisorio.sash_coord(0)[1] / max(1, self.divisorio.winfo_height()), 3)
+        if abs(quota - self.scelte["divisione_liste"]) > 0.004:
+            self.scelte["divisione_liste"] = quota
+            self._ricorda_subito("divisione_liste")
+
     def mostra_progetti(self):
         self.t_progetti.delete(*self.t_progetti.get_children())
         nomi = conversazioni.progetti(self.scelte["progetti_esterni"])
         for n in nomi:
             esterno = any(s in n for s in "\\/:")
-            self.t_progetti.insert("", "end", iid=n, values=(f"{Path(n).name}   ({n})" if esterno else n,))
+            self.t_progetti.insert("", "end", iid=n, values=(f"{Path(n).name}   ({n})" if esterno else n, ""))
+        self._conta_conversazioni()
         self._seleziona(self.t_progetti, self.scelte["progetto"] if self.scelte["progetto"] in nomi else "chat")
+
+    def _conta_conversazioni(self):
+        for n in self.t_progetti.get_children():
+            quante = len(conversazioni.conversazioni(conversazioni.percorso_progetto(n)))
+            self.t_progetti.set(n, "n", {0: "nessuna conversazione", 1: "1 conversazione"}.get(quante, f"{quante} conversazioni"))
+
+    def _menu_del_progetto(self, evento):
+        """Tasto destro su un progetto. Solo le cartelle aggiunte a mano si possono togliere."""
+        riga = self.t_progetti.identify_row(evento.y)
+        if riga:
+            self._seleziona(self.t_progetti, riga)
+            self.menu_progetto.entryconfigure(1, state="normal" if riga in self.scelte["progetti_esterni"] else "disabled")
+            self.menu_progetto.tk_popup(evento.x_root, evento.y_root)
+
+    def _ricorda_subito(self, chiave: str):
+        """Salva una sola scelta senza aspettare Avvia (le altre sullo schermo possono essere a metà)."""
+        salvate = config.leggi_scelte()
+        if salvate[chiave] != self.scelte[chiave]:
+            salvate[chiave] = self.scelte[chiave]
+            config.scrivi_scelte(salvate)
 
     def progetto(self) -> Path:
         sel = self.t_progetti.selection()
@@ -406,6 +481,7 @@ class Finestra:
             nome = conversazioni.nome_progetto(Path(scelta))
             if any(s in nome for s in "\\/:") and nome not in self.scelte["progetti_esterni"]:
                 self.scelte["progetti_esterni"].append(nome)
+                self._ricorda_subito("progetti_esterni")
             self.scelte["progetto"] = nome
             self.mostra_progetti()
 
@@ -413,20 +489,32 @@ class Finestra:
         nome = (self.t_progetti.selection() or ("",))[0]
         if nome in self.scelte["progetti_esterni"]:      # dimentica la cartella, non cancella niente
             self.scelte["progetti_esterni"].remove(nome)
+            self._ricorda_subito("progetti_esterni")
             self.mostra_progetti()
 
     def apri_cartella(self):
         os.startfile(self.progetto())
 
+    def _al_ritorno(self):
+        """La finestra può restare aperta mentre si usa Pi: tornandoci, l'elenco si aggiorna."""
+        self._conta_conversazioni()
+        mostrate = [(c.file, c.modificata) for c in self.conversazioni.values()]
+        if [(c.file, c.modificata) for c in conversazioni.conversazioni(self.progetto())] == mostrate:
+            return
+        scelta = self.conversazione()
+        self.mostra_conversazioni()
+        self._seleziona(self.t_conv, next((i for i, c in self.conversazioni.items()
+                                           if scelta and c.file == scelta.file), NUOVA))
+
     def mostra_conversazioni(self):
         self.t_conv.delete(*self.t_conv.get_children())
-        self.t_conv.insert("", "end", iid=NUOVA, values=("", "+ Nuova conversazione", ""), tags=("nuova",))
+        self.t_conv.insert("", "end", iid=NUOVA, values=("", "+ Nuova conversazione", "", ""), tags=("nuova",))
         self.conversazioni = {}
         for i, c in enumerate(conversazioni.conversazioni(self.progetto())):
             iid = f"c{i}"
             self.conversazioni[iid] = c
             quando = ("● " if i == 0 else "   ") + conversazioni.quando(c.modificata)
-            self.t_conv.insert("", "end", iid=iid, values=(quando, c.titolo[:200], c.messaggi))
+            self.t_conv.insert("", "end", iid=iid, values=(quando, c.titolo[:200], c.messaggi, _migliaia(c.token)))
         self._seleziona(self.t_conv, "c0" if self.scelte["riprendi"] and self.conversazioni else NUOVA)
 
     def conversazione(self) -> conversazioni.Conversazione | None:
@@ -435,8 +523,43 @@ class Finestra:
 
     def _descrivi_conversazione(self):
         c = self.conversazione()
-        self.l_conv.configure(text=f"Riprende questa conversazione (fatta con {c.modello or '?'})." if c else
-                              "Inizia una conversazione nuova.   ● = l'ultima")
+        # Sempre due righe: se l'altezza cambiasse, l'elenco si sposterebbe sotto al mouse
+        if c:
+            ultimo = f"Ultimo: «{c.ultimo[:48]}{'…' if len(c.ultimo) > 48 else ''}»"
+            testo = f"{ultimo}\nFatta con {c.modello or '?'}"
+        else:
+            testo = "Inizia una conversazione nuova.\n● = l'ultima usata"
+        self.l_conv.configure(text=testo)
+
+    def _menu_conversazione(self, evento):
+        """Tasto destro: seleziona la riga sotto al mouse e apre il menu (non su 'Nuova conversazione')."""
+        riga = self.t_conv.identify_row(evento.y)
+        if riga in self.conversazioni:
+            self._seleziona(self.t_conv, riga)
+            self.menu_conv.tk_popup(evento.x_root, evento.y_root)
+
+    def elimina_conversazione(self):
+        c = self.conversazione()
+        if not c:
+            return
+        # Un Pi aperto continuerebbe a scrivere nel file, lasciandone uno monco
+        if any(u.get("cartella") == str(self.progetto()) for u in sessioni.utilizzatori() if u["tipo"] == "pi"):
+            messagebox.showwarning(config.NOME, "C'è un Pi aperto in questo progetto e potrebbe usare questa "
+                                   "conversazione.\n\nChiudilo, poi riprova.", parent=self.root)
+            return
+        titolo = c.titolo if len(c.titolo) <= 80 else c.titolo[:80] + "…"
+        if not messagebox.askyesno(config.NOME, f"Elimino questa conversazione?\n\n«{titolo}»\n"
+                                   f"{conversazioni.quando(c.modificata)} · messaggi: {c.messaggi} · token: {_migliaia(c.token) or '?'}\n\n"
+                                   "Va nel Cestino di Windows: da lì si può ripristinare.",
+                                   icon="warning", default="no", parent=self.root):
+            return
+        try:
+            conversazioni.elimina(c)
+        except OSError as e:
+            messagebox.showerror(config.NOME, str(e), parent=self.root)
+        self._conta_conversazioni()
+        self.mostra_conversazioni()
+        self._seleziona(self.t_conv, NUOVA)
 
     # ================================================== sistema
     def aggiorna_sistema(self):
@@ -457,11 +580,43 @@ class Finestra:
                 self.l_altri.grid()
             else:
                 self.l_altri.grid_remove()
+        testo = "" if self.occupata else self._server_in_uso()[0]
+        self.l_in_uso.configure(text=testo)
+        self.l_in_uso.grid() if testo else self.l_in_uso.grid_remove()
         self.l_sis["pi"].configure(text=pi.versione_pi() or "non installato")
         self.l_sis["web"].configure(text="attiva (Tavily)" if pi.ricerca_web_configurata()
                                     else "manca la chiave Tavily (la lettura delle pagine funziona)")
         self.l_sis["llama"].configure(text=sistema.versione_llama() or "non installato")
         self._ripeti(1000, self.aggiorna_sistema)
+
+    def _server_in_uso(self) -> tuple[str, bool]:
+        """(cosa succede avviando il modello scelto mentre altri Pi usano il server, disturba?)
+        ("", False) se non c'è nessun Pi aperto."""
+        aperti = [u for u in sessioni.utilizzatori() if u["tipo"] == "pi"]
+        m = self.modello()
+        if not aperti or not m or not server.nostro_router():
+            return "", False
+        uno = len(aperti) == 1
+        nomi = sorted({u.get("modello") or "?" for u in aperti})
+        inizio = (f"⚠ Il server è già in uso: {'un Pi aperto' if uno else f'{len(aperti)} Pi aperti'} "
+                  f"con {', '.join(nomi)}.\n")
+        quei = "quel Pi" if uno else "quei Pi"
+        if nomi != [m.id]:
+            return inizio + (f"Il server tiene un modello alla volta: caricando {m.id}, {quei} non "
+                             f"{'potrà' if uno else 'potranno'} più rispondere."), True
+        self._ricorda_opzioni()
+        try:
+            scelte = {**self.scelte, "vram_margine": int(self.v_vram.get())}
+        except ValueError:
+            scelte = self.scelte
+        if mod_modelli.da_ricaricare(m, scelte, server.FILE_PRESET):
+            return inizio + (f"Con le impostazioni scelte qui il modello va ricaricato: se {quei} "
+                             f"{'sta' if uno else 'stanno'} rispondendo si interrompe, e {'crederà' if uno else 'crederanno'} "
+                             "di avere ancora il contesto di prima."), True
+        # Misurato: alternando due conversazioni si rilegge pochissimo (llama.cpp le tiene da parte
+        # in RAM, --cache-ram), ma con un solo slot chi scrive per secondo aspetta.
+        return inizio + ("Puoi aprirne un altro con lo stesso modello, ma risponde a uno alla volta: "
+                         "se scrivi in due Pi insieme, il secondo aspetta."), False
 
     @staticmethod
     def _descrivi_altro(a: dict) -> str:
@@ -540,6 +695,7 @@ class Finestra:
             return False
         self.scelte.update(modello=m.id, vram_margine=vram, blocca_condivisa=self.v_blocca.get(),
                            conserva_ragionamenti=self.v_conserva.get(),
+                           resta_aperto=self.v_resta.get(),
                            progetto=(self.t_progetti.selection() or ("chat",))[0],
                            riprendi=self.conversazione() is not None)
         config.scrivi_scelte(self.scelte)
@@ -554,10 +710,8 @@ class Finestra:
                 config.NOME, "\n\n".join(self._descrivi_altro(a) for a in altri) +
                 "\n\nI due modelli si contenderebbero la GPU. Continuo lo stesso?", icon="warning", parent=self.root):
             return
-        aperti = {u.get("modello") for u in sessioni.utilizzatori() if u["tipo"] == "pi"}
-        if aperti - {m.id} and not messagebox.askyesno(
-                config.NOME, f"C'è un Pi aperto con {', '.join(sorted(aperti - {m.id}))}.\n\nIl server tiene un modello "
-                f"alla volta: caricando {m.id} quel Pi non potrà più rispondere. Continuo?", icon="warning", parent=self.root):
+        testo, disturba = self._server_in_uso()
+        if disturba and not messagebox.askyesno(config.NOME, testo + "\n\nContinuo?", icon="warning", parent=self.root):
             return
         import lancio
         c = self.conversazione()
@@ -567,15 +721,20 @@ class Finestra:
             alla_fine=None if prova else self._pi_aperto)
 
     def _pi_aperto(self):
-        """Pi è partito: la finestra si chiude, a meno che ci siano avvisi da leggere."""
-        if not self.avvisi:
+        """Pi è partito: la finestra si chiude, a meno che si voglia tenerla o ci siano avvisi da leggere."""
+        if not self.avvisi and not self.v_resta.get():
             self.chiudi()
             return
         # La finestra resta, ma non deve tenere acceso il server: ora lo usa solo Pi
         sessioni.fine_utilizzo(os.getpid(), "launcher")
-        self.scrivi("\nPi è aperto. Questa finestra è rimasta per farti leggere l'avviso qui sopra: "
-                    "chiudila quando vuoi.", "avviso")
-        self._in_primo_piano()
+        self._al_ritorno()
+        self._seleziona(self.t_conv, NUOVA)      # un secondo Avvia non riapre per sbaglio la stessa
+        if self.avvisi:
+            self.scrivi("\nPi è aperto. Questa finestra è rimasta per farti leggere l'avviso qui sopra: "
+                        "chiudila quando vuoi.", "avviso")
+            self._in_primo_piano()
+        else:
+            self.scrivi("\nPi è aperto. Quando lo chiudi il server si spegne, anche se questa finestra resta aperta.")
 
     def esegui_in_sottofondo(self, lavoro, alla_fine=None):
         self.occupata = True
