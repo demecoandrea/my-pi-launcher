@@ -230,6 +230,34 @@ def livello_predefinito(livelli: list[str]) -> str:
     return attivi[len(attivi) // 2] if attivi else "off"
 
 
+# ------------------------------------------------- VRAM per le bozze in un file a parte
+# --fit adatta il modello alla VRAM ma non riesce a misurare le bozze DFlash ("failed to
+# measure the memory of the extra model, fitting without it"): senza rimedio la bozza
+# finisce nella memoria condivisa e si va più piano che senza. Quindi si chiede a fit di
+# lasciare libero anche il suo spazio: prima una stima, poi il valore misurato al primo
+# caricamento (vedi lancio.py), ricordato per modello + bozza + contesto.
+_FILE_RISERVE = config.STATO_DIR / "riserve-bozze.json"
+
+
+def _chiave_riserva(mod: Modello, s: dict) -> str:
+    return f"{mod.id} | {mod.accelerazioni[s['accelerazione']].name} | {s['contesto']}"
+
+
+def riserva_bozza(mod: Modello, s: dict) -> int:
+    """MiB da lasciare liberi per la bozza (0 se non è in un file a parte)."""
+    bozza = mod.accelerazioni.get(s["accelerazione"])
+    if not bozza:
+        return 0
+    stima = int(bozza.stat().st_size / 2 ** 20 * 1.3)
+    return config.leggi_json(_FILE_RISERVE, {}).get(_chiave_riserva(mod, s), stima)
+
+
+def ricorda_riserva(mod: Modello, s: dict, mib: int) -> None:
+    riserve = config.leggi_json(_FILE_RISERVE, {})
+    riserve[_chiave_riserva(mod, s)] = mib
+    config.scrivi_json(_FILE_RISERVE, riserve)
+
+
 # ------------------------------------------------- opzioni conosciute da llama-server
 _FILE_HELP = config.STATO_DIR / "llama-server-opzioni.json"
 
@@ -296,7 +324,7 @@ def scrivi_preset(modelli: list[Modello], scelte: dict, percorso: Path) -> list[
                 finali[chiave] = valore
         s = scelte_del_modello(mod, scelte)
         finali["ctx-size"] = str(s["contesto"])
-        finali["fit-target"] = str(int(scelte["vram_margine"]))
+        finali["fit-target"] = str(int(scelte["vram_margine"]) + riserva_bozza(mod, s))
         if s["visione"]:
             finali["mmproj"] = mod.mmproj.as_posix()
         else:

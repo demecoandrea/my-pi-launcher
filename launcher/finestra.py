@@ -52,6 +52,8 @@ class Finestra:
         self.modello_mostrato = ""   # modello a cui si riferiscono le opzioni sullo schermo
         self.coda: queue.Queue = queue.Queue()
         self.occupata = False
+        self.chiusa = False
+        self.timer: dict[str, str] = {}      # aggiornamenti periodici in attesa
         self.monitor = sistema.Monitor()
 
         self.root = root = tk.Tk()
@@ -374,7 +376,8 @@ class Finestra:
         self.t_progetti.delete(*self.t_progetti.get_children())
         nomi = conversazioni.progetti(self.scelte["progetti_esterni"])
         for n in nomi:
-            self.t_progetti.insert("", "end", iid=n, values=(n,))
+            esterno = any(s in n for s in "\\/:")
+            self.t_progetti.insert("", "end", iid=n, values=(f"{Path(n).name}   ({n})" if esterno else n,))
         self._seleziona(self.t_progetti, self.scelte["progetto"] if self.scelte["progetto"] in nomi else "chat")
 
     def progetto(self) -> Path:
@@ -454,7 +457,7 @@ class Finestra:
         self.l_sis["web"].configure(text="attiva (Tavily)" if pi.ricerca_web_configurata()
                                     else "manca la chiave Tavily (la lettura delle pagine funziona)")
         self.l_sis["llama"].configure(text=sistema.versione_llama() or "non installato")
-        self.root.after(1000, self.aggiorna_sistema)
+        self._ripeti(1000, self.aggiorna_sistema)
 
     @staticmethod
     def _descrivi_altro(a: dict) -> str:
@@ -599,8 +602,12 @@ class Finestra:
                     self.scrivi("\nERRORE: " + dato, "errore")
                 elif dato:
                     dato()
-        if self.root.winfo_exists():
-            self.root.after(100, self.leggi_coda)
+            if self.chiusa:          # il lavoro finito ha chiuso la finestra (Pi aperto)
+                return
+        self._ripeti(100, self.leggi_coda)
+
+    def _ripeti(self, ms: int, funzione):
+        self.timer[funzione.__name__] = self.root.after(ms, funzione)
 
     def _mostra_messaggi(self):
         """La prima volta la finestra si allunga, così gli elenchi non si schiacciano."""
@@ -627,7 +634,10 @@ class Finestra:
         """Chiude la finestra. Se nessun Pi è aperto, il guardiano spegne il server."""
         if self.occupata and not messagebox.askyesno(config.NOME, "C'è un lavoro in corso. Chiudo lo stesso?", parent=self.root):
             return
+        self.chiusa = True
         self.monitor.ferma()
+        for t in self.timer.values():
+            self.root.after_cancel(t)
         self.root.destroy()
 
     def errore_imprevisto(self, tipo, valore, tb):
