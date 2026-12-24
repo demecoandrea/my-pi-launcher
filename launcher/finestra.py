@@ -53,6 +53,7 @@ class Finestra:
         self.coda: queue.Queue = queue.Queue()
         self.occupata = False
         self.chiusa = False
+        self.avvisi = False          # l'ultimo lavoro ha scritto avvisi da leggere?
         self.timer: dict[str, str] = {}      # aggiornamenti periodici in attesa
         self.monitor = sistema.Monitor()
 
@@ -89,10 +90,13 @@ class Finestra:
         x, y = (root.winfo_screenwidth() - l) // 2, max(0, (root.winfo_screenheight() - a) // 3)
         root.geometry(f"{l}x{a}+{x}+{y}")
         root.minsize(min(l, self.px(900)), min(a, self.px(620)))
-        root.lift()
-        root.attributes("-topmost", True)
-        root.after(300, lambda: root.attributes("-topmost", False))
+        self._in_primo_piano()
         root.focus_force()
+
+    def _in_primo_piano(self):
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.timer["primo_piano"] = self.root.after(500, lambda: self.root.attributes("-topmost", False))
 
     # ================================================== costruzione
     def px(self, n: int) -> int:
@@ -560,10 +564,22 @@ class Finestra:
         progetto, elenco, scelte = self.progetto(), list(self.modelli.values()), self.scelte
         self.esegui_in_sottofondo(
             lambda scrivi: lancio.esegui(scelte, elenco, progetto, c.file if c else None, prova, scrivi),
-            alla_fine=None if prova else self.chiudi)
+            alla_fine=None if prova else self._pi_aperto)
+
+    def _pi_aperto(self):
+        """Pi è partito: la finestra si chiude, a meno che ci siano avvisi da leggere."""
+        if not self.avvisi:
+            self.chiudi()
+            return
+        # La finestra resta, ma non deve tenere acceso il server: ora lo usa solo Pi
+        sessioni.fine_utilizzo(os.getpid(), "launcher")
+        self.scrivi("\nPi è aperto. Questa finestra è rimasta per farti leggere l'avviso qui sopra: "
+                    "chiudila quando vuoi.", "avviso")
+        self._in_primo_piano()
 
     def esegui_in_sottofondo(self, lavoro, alla_fine=None):
         self.occupata = True
+        self.avvisi = False
         self.b_avvia.configure(state="disabled")
         self.b_prova.configure(state="disabled")
         self.messaggi.configure(state="normal")
@@ -589,7 +605,9 @@ class Finestra:
             except queue.Empty:
                 break
             if tipo == "testo":
-                self.scrivi(dato, "avviso" if dato.startswith(("AVVISO", "ATTENZIONE")) else "")
+                avviso = dato.startswith(("AVVISO", "ATTENZIONE"))
+                self.avvisi = self.avvisi or avviso
+                self.scrivi(dato, "avviso" if avviso else "")
             elif tipo == "nuova_llama":
                 self.b_llama.configure(text=f"Aggiorna a {dato}")
                 self.b_llama.grid()
